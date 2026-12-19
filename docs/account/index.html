@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbid account</title>
+<style>
+  :root { --accent: #5ec4b0; --bg: #0b0b0c; --card: #141416; --line: rgba(255,255,255,.1); --text: #f1f1f1; --text-2: rgba(241,241,241,.6); --red: #e5675c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at 50% -10%, rgba(94,196,176,.14), var(--bg) 60%) var(--bg); color: var(--text); font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; display: flex; justify-content: center; padding: 6vh 16px; }
+  .box { width: 100%; max-width: 420px; display: flex; flex-direction: column; gap: 14px; }
+  .orb { width: 56px; height: 56px; border-radius: 50%; margin: 0 auto; background: radial-gradient(circle at 35% 30%, #fff, var(--accent) 35%, #0b0b0c 75%); box-shadow: 0 0 50px rgba(94,196,176,.35); }
+  h1 { text-align: center; margin: 4px 0 0; font-size: 24px; }
+  .sub { text-align: center; color: var(--text-2); font-size: 14px; margin: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+  input { width: 100%; background: var(--bg); border: 1px solid var(--line); color: var(--text); border-radius: 12px; padding: 12px 14px; font: inherit; font-size: 15px; outline: none; }
+  input:focus { border-color: var(--accent); }
+  button { border: 0; border-radius: 12px; padding: 12px 14px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .pri { background: var(--accent); color: #031; }
+  .sec { background: none; border: 1px solid var(--line); color: var(--text); font-weight: 500; }
+  .danger { background: none; border: 1px solid rgba(229,103,92,.6); color: #f08a80; font-weight: 500; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  .tabs { display: flex; background: var(--bg); border-radius: 12px; padding: 3px; gap: 3px; }
+  .tabs button { flex: 1; background: none; color: var(--text-2); padding: 9px; font-weight: 500; font-size: 13.5px; border-radius: 9px; }
+  .tabs button.on { background: var(--card); color: var(--text); }
+  .or { text-align: center; color: var(--text-2); font-size: 12px; }
+  label.agree { display: flex; gap: 10px; font-size: 13px; color: var(--text-2); align-items: flex-start; line-height: 1.45; }
+  label.agree input { width: 18px; height: 18px; margin-top: 1px; flex: none; accent-color: var(--accent); }
+  a { color: var(--accent); }
+  .msg { font-size: 13.5px; text-align: center; color: var(--text-2); min-height: 18px; }
+  .msg.bad { color: #f08a80; }
+  .code { font-size: 38px; font-weight: 700; letter-spacing: .2em; text-align: center; color: var(--accent); }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="orb"></div>
+  <h1 id="title">Orbid account</h1>
+  <p class="sub" id="sub">Sign in so your settings follow you to every PC.</p>
+
+  <!-- approve a PC (from the QR code) -->
+  <div class="card hide" id="approveCard">
+    <div class="sub">Sign in on <b id="apDevice">your PC</b>?</div>
+    <div class="code" id="apCode">----</div>
+    <div class="sub">Only approve if your PC shows this same code.</div>
+    <div class="row"><button class="sec" id="apNo">Deny</button><button class="pri" id="apYes">Approve</button></div>
+  </div>
+
+  <!-- signed out -->
+  <div class="card hide" id="inCard">
+    <div class="tabs"><button data-t="code" class="on">Email code</button><button data-t="pw">Password</button></div>
+    <input type="email" id="email" placeholder="you@example.com" autocomplete="username webauthn">
+    <div id="pwRow" class="hide"><input type="password" id="pw" placeholder="Password" autocomplete="current-password"></div>
+    <div id="codeRow" class="hide"><input id="otp" inputmode="numeric" maxlength="8" placeholder="6-digit code" autocomplete="one-time-code"></div>
+    <label class="agree"><input type="checkbox" id="agree"> <span>I agree to the Orbid <a href="../terms.html" target="_blank">Terms of Service</a> and <a href="../privacy.html" target="_blank">Privacy Policy</a>.</span></label>
+    <button class="pri" id="go">Send code</button>
+    <div class="or">or</div>
+    <button class="sec" id="google">Continue with Google</button>
+    <button class="sec" id="passkey">Sign in with a passkey</button>
+  </div>
+
+  <!-- signed in -->
+  <div class="card hide" id="meCard">
+    <div class="sub">Signed in as <b id="meEmail"></b></div>
+    <button class="sec" id="addKey">Add a passkey on this device</button>
+    <div class="row"><input type="password" id="newPw" placeholder="New password (8+ characters)" autocomplete="new-password"><button class="sec" id="setPw" style="flex:0 0 auto">Set</button></div>
+    <button class="sec" id="out">Sign out</button>
+    <button class="danger" id="del">Delete my account and data</button>
+  </div>
+  <div class="msg" id="msg"></div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+"use strict";
+let C, sb;
+const $ = (s) => document.querySelector(s);
+const show = (id, on) => $(id).classList.toggle("hide", !on);
+const say = (t, bad) => { $("#msg").textContent = t || ""; $("#msg").classList.toggle("bad", !!bad); };
+const Q = new URLSearchParams(location.search);
+const REQ = Q.get("req");
+let mode = "code", codeSent = false;
+
+async function recordConsent() {
+  const { data: { user } } = await sb.auth.getUser(); if (!user) return;
+  await sb.from("orbid_consents").upsert({ user_id: user.id, terms_version: C.termsVersion, privacy_version: C.privacyVersion, source: "web" }, { onConflict: "user_id,terms_version,privacy_version" });
+}
+function needAgree() { if (!$("#agree").checked) { say("Please agree to the Terms and Privacy Policy first.", true); return true; } localStorage.setItem("orbid_agreed", "1"); return false; }
+
+async function render() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (session && localStorage.getItem("orbid_agreed")) { localStorage.removeItem("orbid_agreed"); await recordConsent(); }
+  show("#inCard", !session); show("#meCard", !!session && !REQ);
+  if (session) $("#meEmail").textContent = session.user.email;
+  if (session && REQ) {
+    const { data } = await sb.rpc("orbid_login_info", { p_id: REQ });
+    if (!data || data.status !== "pending") { $("#title").textContent = "That sign-in request expired"; $("#sub").textContent = "Make a new QR code on your PC."; show("#approveCard", false); show("#meCard", true); return; }
+    $("#title").textContent = "Approve sign-in"; $("#sub").textContent = "";
+    $("#apDevice").textContent = data.device_name || "your PC"; $("#apCode").textContent = data.match_code; show("#approveCard", true);
+  } else if (REQ) { $("#sub").textContent = "Sign in on this phone, then approve your PC."; }
+}
+document.querySelectorAll(".tabs button").forEach((b) => b.onclick = () => {
+  mode = b.dataset.t; document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  show("#pwRow", mode === "pw"); show("#codeRow", mode === "code" && codeSent); $("#go").textContent = mode === "pw" ? "Sign in" : codeSent ? "Sign in" : "Send code"; say("");
+});
+$("#go").onclick = async () => {
+  const email = $("#email").value.trim(); if (!email) return say("Type your email.", true);
+  if (needAgree()) return;
+  if (mode === "pw") {
+    const { error } = await sb.auth.signInWithPassword({ email, password: $("#pw").value });
+    if (error) return say(error.message.includes("Invalid") ? "Wrong email or password. Accounts without a password sign in with an email code." : error.message, true);
+  } else if (!codeSent) {
+    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true } });
+    if (error) return say(error.message, true);
+    codeSent = true; show("#codeRow", true); $("#go").textContent = "Sign in"; return say("Check your email for a 6-digit code.");
+  } else {
+    const { error } = await sb.auth.verifyOtp({ email, token: $("#otp").value.trim(), type: "email" });
+    if (error) return say("That code didn't work or has expired.", true);
+  }
+  say(""); render();
+};
+$("#google").onclick = async () => { if (needAgree()) return; await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.href } }); };
+$("#passkey").onclick = async () => {
+  if (needAgree()) return;
+  const { error } = await sb.auth.signInWithPasskey();
+  if (error) return say("No passkey was used. Sign in another way, then add a passkey on this device.", true);
+  render();
+};
+$("#addKey").onclick = async () => { const { error } = await sb.auth.registerPasskey(); say(error ? "Couldn't add a passkey on this device." : "Passkey added. Next time, just tap “Sign in with a passkey”.", !!error); };
+$("#setPw").onclick = async () => { const p = $("#newPw").value; if (p.length < 8) return say("Use at least 8 characters.", true); const { error } = await sb.auth.updateUser({ password: p }); $("#newPw").value = ""; say(error ? error.message : "Password set. You can now sign in with it on any PC.", !!error); };
+$("#out").onclick = async () => { await sb.auth.signOut(); render(); };
+$("#del").onclick = async () => {
+  if (!confirm("Delete your Orbid account and everything saved to it? This can't be undone. Your licence keys stay on the PCs they're on.")) return;
+  const { data: { session } } = await sb.auth.getSession();
+  let error = null;
+  const r = await fetch(`${C.url}/functions/v1/delete-account`, { method: "POST", headers: { "Content-Type": "application/json", apikey: C.anonKey, Authorization: "Bearer " + session.access_token }, body: "{}" }).then((x) => x.ok ? x.json() : null).catch(() => null);
+  if (!r || r.status !== "deleted") { const f = await sb.rpc("orbid_delete_me"); error = f.error; }
+  await sb.auth.signOut();
+  say(error ? "Couldn't delete it: " + error.message : "Your account and its data were deleted.", !!error); render();
+};
+$("#apYes").onclick = async () => {
+  const { data: { session } } = await sb.auth.getSession();
+  const r = await fetch(`${C.url}/functions/v1/approve-login`, { method: "POST", headers: { "Content-Type": "application/json", apikey: C.anonKey, Authorization: "Bearer " + session.access_token }, body: JSON.stringify({ id: REQ, match_code: $("#apCode").textContent }) }).then((x) => x.json()).catch(() => ({}));
+  show("#approveCard", false);
+  $("#title").textContent = r.status === "approved" ? "Approved" : "That didn't work"; $("#sub").textContent = r.status === "approved" ? "Your PC is signing in now. You can close this page." : "Make a new QR code on your PC and try again.";
+};
+$("#apNo").onclick = async () => { await sb.rpc("orbid_login_deny", { p_id: REQ }); show("#approveCard", false); $("#title").textContent = "Denied"; $("#sub").textContent = "Nobody was signed in."; };
+(async () => {
+  try { C = await fetch("../orbid-config.json", { cache: "no-store" }).then((r) => r.json()); } catch (e) { C = {}; }
+  if (!C.url || C.url.includes("PASTE")) { $("#sub").textContent = "Orbid accounts aren't switched on yet."; return; }
+  sb = supabase.createClient(C.url, C.anonKey, { auth: { persistSession: true, detectSessionInUrl: true, flowType: "pkce", experimental: { passkey: true } } });
+  sb.auth.onAuthStateChange(() => render());
+  render();
+})();
+</script>
+</body>
+</html>
