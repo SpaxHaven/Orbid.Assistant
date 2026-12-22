@@ -33,18 +33,28 @@ jobs:
       - name: Signing key (kept in the repository's encrypted secrets, never in the files)
         env:
           KEY_B64: ${{ secrets.ORBID_ANDROID_KEYSTORE }}
+          KEY_PW: ${{ secrets.ORBID_ANDROID_KEYSTORE_PASSWORD }}
         run: |
-          if [ -n "$KEY_B64" ]; then
-            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/orbid.jks"
-            echo "ORBID_KEYSTORE=$RUNNER_TEMP/orbid.jks" >> "$GITHUB_ENV"
+          KEY="$(printf '%s' "$KEY_B64" | tr -d ' \r\n\t')"
+          PW="$(printf '%s' "$KEY_PW" | tr -d '\r\n')"
+          [ -n "$PW" ] && echo "::add-mask::$PW"
+          if [ -z "$KEY" ]; then
+            echo "::warning::No ORBID_ANDROID_KEYSTORE secret yet: this APK uses a temporary key, so the next one won't install over it."
+          elif ! printf '%s' "$KEY" | base64 -d > "$RUNNER_TEMP/orbid.jks" 2>/dev/null; then
+            echo "::warning::The ORBID_ANDROID_KEYSTORE secret isn't readable: paste the whole of ORBID_ANDROID_KEYSTORE.txt again (one long line, nothing else). Using a temporary key for now."
+          elif [ -z "$PW" ]; then
+            echo "::warning::No ORBID_ANDROID_KEYSTORE_PASSWORD secret: add it (the contents of ORBID_ANDROID_KEYSTORE_PASSWORD.txt). Using a temporary key for now."
+          elif ! keytool -list -keystore "$RUNNER_TEMP/orbid.jks" -storepass "$PW" > /dev/null 2>&1; then
+            echo "::warning::The signing key or its password isn't right. Paste both secrets again: ORBID_ANDROID_KEYSTORE = all of ORBID_ANDROID_KEYSTORE.txt, ORBID_ANDROID_KEYSTORE_PASSWORD = all of ORBID_ANDROID_KEYSTORE_PASSWORD.txt. Using a temporary key for now."
           else
-            echo "::warning::No signing key secret yet: this APK uses a temporary key, so the next one won't install over it."
+            echo "ORBID_KEYSTORE=$RUNNER_TEMP/orbid.jks" >> "$GITHUB_ENV"
+            echo "ORBID_KEYSTORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+            echo "Signing key OK."
           fi
 
       - name: Build
         working-directory: build-src/android
         env:
-          ORBID_KEYSTORE_PASSWORD: ${{ secrets.ORBID_ANDROID_KEYSTORE_PASSWORD }}
           ORBID_VERSION_CODE: ${{ github.run_number }}
         run: |
           TAG="${{ github.event.release.tag_name }}"
